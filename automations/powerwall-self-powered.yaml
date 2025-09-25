@@ -1,0 +1,39 @@
+alias: "Powerwall: Reset to Self-Powered after Super Off-Peak"
+description: "Resets Powerwall to normal operation to maximize solar usage."
+trigger:
+  # Trigger at the end of the primary Super Off-Peak period
+  - platform: time
+    at: "06:00:00"
+  # Trigger at the end of the midday Super Off-Peak period for winter weekdays, weekends and holidays
+  - platform: time
+    at: "14:00:00"
+condition:
+  # Add a condition for the midday trigger to only run during winter weekdays, weekends and holidays.
+  - condition: or
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.at.hour == 6 }}"
+      - condition: and
+        conditions:
+          - condition: template
+            value_template: "{{ now().month in [11, 12, 1, 2, 3, 4, 5] }}"
+          - condition: template
+            value_template: "{{ now().weekday() < 5 }}"
+action:
+  # Set the Powerwall to Self-Powered mode
+  - service: select.select_option
+    target:
+      entity_id: select.powerwall_operation_mode
+    data:
+      option: "Self-Powered"
+  # Set the backup reserve back to your normal percentage.
+  - service: number.set_value
+    target:
+      entity_id: number.powerwall_backup_reserve
+    data:
+      value: 0 # Change this to your preferred normal backup percentage.
+  - service: notify.mobile_app_eyephone
+    data:
+      title: "Powerwall Automation"
+      message: "Super Off-Peak is over. Powerwall reset to Self-Powered mode."
+mode: single

@@ -1,0 +1,87 @@
+alias: "Intelligent Powerwall Management for Super Off-Peak"
+description: "Optimizes Powerwall settings based on weather, charge, and workday/holiday status."
+trigger:
+  - platform: time
+    at: "00:05:00"
+  - platform: time
+    at: "10:00:00"
+condition:
+  - condition: or
+    conditions:
+      - condition: and
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.workday_sensor
+            state: "off"
+          - condition: template
+            value_template: >-
+              {% if trigger.at.hour == 0 %}
+                true
+              {% elif trigger.at.hour == 10 %}
+                false
+              {% endif %}
+      - condition: and
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.workday_sensor
+            state: "on"
+          - condition: template
+            value_template: >-
+              {% if trigger.at.hour == 0 %}
+                true
+              {% elif trigger.at.hour == 10 %}
+                {{ now().month in [11, 12, 1, 2, 3, 4, 5] }}
+              {% endif %}
+action:
+  - choose:
+      - conditions:
+          - condition: numeric_state
+            entity_id: sensor.powerwall_charge
+            above: 25
+          - condition: template
+            value_template: >-
+              {% set daily_forecast = state_attr('sensor.pirate_weather_daily_forecast', 'daily_forecast') %}
+              {% set tomorrow_condition = daily_forecast['weather.pirateweather'].forecast[1].condition %}
+              {{ tomorrow_condition in ['clear', 'sunny'] }}
+        sequence:
+          - service: select.select_option
+            target:
+              entity_id: select.powerwall_operation_mode
+            data:
+              option: "Self-Powered"
+          - service: number.set_value
+            target:
+              entity_id: number.powerwall_backup_reserve
+            data:
+              value: 0
+          - service: notify.mobile_app_your_phone_name
+            data:
+              title: "Powerwall Automation"
+              message: "Forecast is sunny and battery is charged. Staying in Self-Powered mode with 0% backup."
+      - conditions:
+          - condition: or
+            conditions:
+              - condition: numeric_state
+                entity_id: sensor.powerwall_charge
+                below: 25
+              - condition: template
+                value_template: >-
+                  {% set daily_forecast = state_attr('sensor.pirate_weather_daily_forecast', 'daily_forecast') %}
+                  {% set tomorrow_condition = daily_forecast['weather.pirateweather'].forecast[1].condition %}
+                  {{ tomorrow_condition in ['cloudy', 'partlycloudy', 'overcast', 'rainy', 'snowy'] }}
+        sequence:
+          - service: select.select_option
+            target:
+              entity_id: select.powerwall_operation_mode
+            data:
+              option: "Time-Based Control"
+          - service: number.set_value
+            target:
+              entity_id: number.powerwall_backup_reserve
+            data:
+              value: 100
+          - service: notify.mobile_app_your_phone_name
+            data:
+              title: "Powerwall Automation"
+              message: "Forecast is cloudy or battery is low. Switching to Time-Based Control with 100% backup."
+mode: single
